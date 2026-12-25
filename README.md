@@ -23,7 +23,13 @@
 
 ## Quick Start
 
-Requires macOS and a Rust toolchain (2024 edition).
+Install via Homebrew on macOS:
+
+```bash
+brew install arafaaaaat/tap/nocruft
+```
+
+Or build from source (requires macOS and a Rust toolchain, 2024 edition):
 
 ```bash
 cargo build --release --bins
@@ -37,7 +43,7 @@ Binaries built in `target/release/`:
 | `nocruft-agent` | Privileged maintenance helper daemon (Unix socket) |
 | `nocruft-monitor` | Headless background malware monitor |
 
-Optional external rule syncing (`tools/sync_external_rules.py`) requires Python 3.9+ and `git`.
+Optional external rule syncing (`tools/sync_external_rules.py`) requires Python 3.11+ and `git`.
 
 ```bash
 # Preview a combined cleanup + protection + optimization scan

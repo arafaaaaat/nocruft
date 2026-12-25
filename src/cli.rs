@@ -2096,13 +2096,7 @@ fn handle_rules_command(action: RulesAction, as_json: bool) -> crate::core::Resu
             let mut cmd = std::process::Command::new(locate_python3());
             cmd.arg(&installed_script).arg("--out-dir").arg(&rdir);
             if let Ok(exe) = std::env::current_exe() {
-                if let Some(bp) = exe
-                    .parent()
-                    .and_then(|p| p.parent())
-                    .and_then(|p| p.parent())
-                    .map(|r| r.join("data/nocruft_rules.json.gz"))
-                    .filter(|p| p.is_file())
-                {
+                if let Some(bp) = locate_bundled_rules_from(Some(&exe)) {
                     cmd.arg("--bundled").arg(bp);
                 }
                 cmd.arg("--validator").arg(exe);
@@ -2347,23 +2341,56 @@ fn xml_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn locate_sync_script(rdir: &Path) -> crate::core::Result<PathBuf> {
+fn locate_sync_script_from(
+    cwd: Option<&Path>,
+    exe: Option<&Path>,
+    rdir: &Path,
+) -> Option<PathBuf> {
     let mut candidates = Vec::new();
-    if let Ok(cwd) = std::env::current_dir() {
+    if let Some(cwd) = cwd {
         candidates.push(cwd.join("tools/sync_external_rules.py"));
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(root) = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent())
-    {
-        candidates.push(root.join("tools/sync_external_rules.py"));
+    if let Some(exe) = exe {
+        if let Some(prefix) = exe.parent().and_then(|p| p.parent()) {
+            candidates.push(prefix.join("share/nocruft/tools/sync_external_rules.py"));
+        }
+        if let Some(root) = exe
+            .parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+        {
+            candidates.push(root.join("tools/sync_external_rules.py"));
+        }
     }
     candidates.push(rdir.join("sync_external_rules.py"));
-    candidates.into_iter().find(|p| p.is_file()).ok_or_else(|| {
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn locate_sync_script(rdir: &Path) -> crate::core::Result<PathBuf> {
+    let cwd = std::env::current_dir().ok();
+    let exe = std::env::current_exe().ok();
+    locate_sync_script_from(cwd.as_deref(), exe.as_deref(), rdir).ok_or_else(|| {
         crate::core::NocruftError::InvalidInput(
-            "could not find sync_external_rules.py (expected in ./tools/ or ~/.config/nocruft/rules/)"
+            "could not find sync_external_rules.py (expected in ./tools/, <prefix>/share/nocruft/tools/, or ~/.config/nocruft/rules/)"
                 .into(),
         )
     })
+}
+
+fn locate_bundled_rules_from(exe: Option<&Path>) -> Option<PathBuf> {
+    let exe = exe?;
+    let mut candidates = Vec::new();
+    if let Some(prefix) = exe.parent().and_then(|p| p.parent()) {
+        candidates.push(prefix.join("share/nocruft/data/nocruft_rules.json.gz"));
+    }
+    if let Some(root) = exe
+        .parent()
+        .and_then(|p| p.parent())
+        .and_then(|p| p.parent())
+    {
+        candidates.push(root.join("data/nocruft_rules.json.gz"));
+    }
+    candidates.into_iter().find(|p| p.is_file())
 }
 
 fn rules_sync_plist_path() -> PathBuf {
@@ -2432,13 +2459,7 @@ fn handle_rules_schedule(
             }
             let bundled_cand = std::env::current_exe()
                 .ok()
-                .and_then(|e| {
-                    e.parent()
-                        .and_then(|p| p.parent())
-                        .and_then(|p| p.parent())
-                        .map(|r| r.join("data/nocruft_rules.json.gz"))
-                })
-                .filter(|p| p.is_file());
+                .and_then(|e| locate_bundled_rules_from(Some(&e)));
             if let Some(bp) = bundled_cand {
                 args.push("--bundled".to_string());
                 args.push(bp.display().to_string());
@@ -2995,6 +3016,35 @@ mod tests {
                 .unwrap();
         assert_eq!(saved["github"].as_array().unwrap().len(), 0);
         assert_eq!(saved["files"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn locates_sync_script_and_bundled_rules_in_pkgshare_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = dir.path().join("Cellar/nocruft/1.0.0");
+        let exe = prefix.join("bin/nocruft");
+        let script = prefix.join("share/nocruft/tools/sync_external_rules.py");
+        let bundle = prefix.join("share/nocruft/data/nocruft_rules.json.gz");
+        std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(bundle.parent().unwrap()).unwrap();
+        std::fs::write(&exe, b"").unwrap();
+        std::fs::write(&script, b"").unwrap();
+        std::fs::write(&bundle, b"").unwrap();
+
+        let empty_rdir = dir.path().join("rules");
+        let empty_cwd = dir.path().join("cwd");
+        std::fs::create_dir_all(&empty_rdir).unwrap();
+        std::fs::create_dir_all(&empty_cwd).unwrap();
+
+        assert_eq!(
+            locate_sync_script_from(Some(&empty_cwd), Some(&exe), &empty_rdir).as_deref(),
+            Some(script.as_path())
+        );
+        assert_eq!(
+            locate_bundled_rules_from(Some(&exe)).as_deref(),
+            Some(bundle.as_path())
+        );
     }
 
     #[test]

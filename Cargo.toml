@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2024"
 description = "Fast, safe macOS system cleaner, malware scanner, and storage analyzer"
 license = "MIT"
+repository = "https://github.com/arafaaaaat/nocruft"
 readme = "README.md"
 keywords = ["macos", "cli", "cleaner", "malware-scanner", "yara"]
 categories = ["command-line-utilities", "filesystem"]
