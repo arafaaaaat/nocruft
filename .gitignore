@@ -1,0 +1,8 @@
+target/
+.DS_Store
+.idea/
+.claude/
+.rea/
+__pycache__/
+*.pyc
+audit/

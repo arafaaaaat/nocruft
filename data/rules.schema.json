@@ -1,0 +1,620 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nocruft.local/schemas/rules-1.0.0.schema.json",
+  "title": "Universal Rule Pack Format (nocruft.rules v1.0)",
+  "description": "Vendor-neutral, author-free, extensible, composable rule pack format covering malware/IOC detection, YARA, behavioral correlation, scan scope, allowlists, and cleanup/KB rules. Packs compose deterministically in (priority ASC, include-order ASC) order: rule keys are canonicalized as '<pack.id>:<rule.id>'; higher precedence replaces identical canonical IDs; `replaces`, `overrides`, and `disables` modify upstream packs without editing them; `allowlist.remove_*` revokes upstream allowlist entries.",
+  "type": "object",
+  "required": ["format", "schema_version", "pack"],
+  "additionalProperties": true,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional URI or relative path to this JSON Schema."
+    },
+    "format": {
+      "type": "string",
+      "const": "nocruft.rules"
+    },
+    "schema_version": {
+      "type": "string",
+      "pattern": "^1\\.[0-9]+\\.[0-9]+$",
+      "description": "SemVer schema version (major '1' accepts additive minor/patch updates without breaking older readers)."
+    },
+    "pack": {
+      "type": "object",
+      "required": ["id", "version"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "description": "Unique namespace ID (no colons). Merged rules are keyed as '<pack.id>:<rule.id>'."
+        },
+        "name": { "type": "string" },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Pack release version (SemVer or calendar version)."
+        },
+        "description": { "type": "string" },
+        "updated_at": {
+          "type": "string",
+          "description": "ISO-8601 date (YYYY-MM-DD) or RFC-3339 timestamp."
+        },
+        "license": {
+          "type": "string",
+          "description": "Optional SPDX license identifier."
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "uniqueItems": true
+        },
+        "priority": {
+          "type": "integer",
+          "default": 100,
+          "description": "Merge precedence (higher wins on conflicts, overrides, disables, and allowlist removals)."
+        },
+        "extends": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Optional informational list of base pack IDs this pack builds on."
+        },
+        "platform": { "$ref": "#/$defs/platform" }
+      }
+    },
+    "includes": {
+      "type": "array",
+      "description": "External rule packs or raw YARA files composed alongside this pack. Local relative paths are symlink- and traversal-checked; HTTPS URLs are declarative (fetched explicitly via update commands, never during offline load).",
+      "items": { "$ref": "#/$defs/include_entry" }
+    },
+    "families": {
+      "type": "object",
+      "description": "Optional map of family_id -> threat/classification metadata. Rule-level severity/confidence override family values.",
+      "additionalProperties": { "$ref": "#/$defs/family" }
+    },
+    "allowlist": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "Allowlist entries applied in pack precedence order. Union of positive lists minus `remove_*` lists.",
+      "properties": {
+        "team_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "hashes": { "type": "array", "items": { "type": "string", "pattern": "^[A-Fa-f0-9]{32,64}$" }, "uniqueItems": true },
+        "remove_team_ids": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "remove_paths": { "type": "array", "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+        "remove_hashes": { "type": "array", "items": { "type": "string", "pattern": "^[A-Fa-f0-9]{32,64}$" }, "uniqueItems": true }
+      }
+    },
+    "yara_dependencies": {
+      "type": "object",
+      "description": "Map of YARA category -> import/helper preamble (plain string defaults to mode 'append').",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "required": ["source"],
+            "additionalProperties": false,
+            "properties": {
+              "mode": { "type": "string", "enum": ["append", "replace"], "default": "append" },
+              "source": { "type": "string" }
+            }
+          }
+        ]
+      }
+    },
+    "scan": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "targets": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scan_target" }
+        },
+        "exclusions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/scan_exclusion" }
+        }
+      }
+    },
+    "cleanup": {
+      "type": "object",
+      "description": "Optional cleanup/KB rules (same structure as kb_rules.json) so both malware and cleanup rules can share one pack format.",
+      "additionalProperties": true,
+      "properties": {
+        "group_types": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/kb_group_type" }
+        },
+        "scan_items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/kb_scan_item" }
+        },
+        "apps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/kb_app_entry" }
+        }
+      }
+    },
+    "disables": {
+      "type": "array",
+      "description": "Canonical rule IDs ('<pack.id>:<rule.id>') or trailing-'*' prefix globs disabled in lower-precedence packs without editing them.",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "overrides": {
+      "type": "array",
+      "description": "In-place patches applied to matching canonical rule IDs from lower-precedence packs.",
+      "items": { "$ref": "#/$defs/rule_override" }
+    },
+    "rules": {
+      "type": "array",
+      "default": [],
+      "items": { "$ref": "#/$defs/rule" }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Free-form namespace for external tool integrations or custom metadata.",
+      "additionalProperties": true
+    },
+    "signature": {
+      "type": ["object", "null"],
+      "description": "Optional detached signature over the canonical JSON of this document with `signature` set to null.",
+      "additionalProperties": true,
+      "required": ["alg", "value"],
+      "properties": {
+        "alg": {
+          "type": "string",
+          "enum": ["ES256", "EdDSA"],
+          "description": "Signature algorithm (currently ES256 / ECDSA P-256 is verified by the loader)."
+        },
+        "canonicalization": {
+          "type": "string",
+          "default": "json-keys-sorted-v1",
+          "description": "Canonical JSON serialization profile used before hashing."
+        },
+        "key_id": { "type": "string" },
+        "payload_sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "signed_at": { "type": "string" },
+        "value": { "type": "string", "minLength": 1, "description": "Base64-encoded signature bytes." }
+      }
+    }
+  },
+  "$defs": {
+    "platform": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "os": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Target operating systems (e.g. ['macos'], ['linux'], ['windows'], or ['*'])."
+        },
+        "arch": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Target CPU architectures (e.g. ['aarch64', 'x86_64'])."
+        },
+        "min_os": { "type": "string" },
+        "min_engine_version": { "type": "string" }
+      }
+    },
+    "include_entry": {
+      "type": "object",
+      "required": ["path"],
+      "additionalProperties": true,
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Relative local file path or declarative HTTPS URL."
+        },
+        "format": {
+          "type": "string",
+          "enum": [
+            "nocruft.rules",
+            "yara",
+            "custom_yara",
+            "legacy.malware_ruleset",
+            "kb.json"
+          ],
+          "default": "nocruft.rules"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "description": "Optional namespace override for raw YARA or legacy imports."
+        },
+        "category": {
+          "type": "string",
+          "description": "YARA category namespace when format is 'yara' (defaults to 'macho')."
+        },
+        "priority": {
+          "type": "integer",
+          "description": "Optional priority override for rules loaded from this include."
+        },
+        "tier_override": {
+          "type": "string",
+          "enum": ["base", "extended"]
+        },
+        "include_tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "exclude_tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[A-Fa-f0-9]{64}$",
+          "description": "Optional SHA-256 content pin verified before parsing local includes (required for local unsigned includes inside signed packs)."
+        },
+        "enabled": { "type": "boolean", "default": true }
+      }
+    },
+    "family": {
+      "type": "object",
+      "required": ["name"],
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "category": { "type": "string" },
+        "severity": { "$ref": "#/$defs/severity" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "tags": { "type": "array", "items": { "type": "string" } },
+        "references": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["info", "low", "medium", "high", "critical"]
+    },
+    "confidence": {
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "action": {
+      "type": "string",
+      "enum": ["log", "alert", "prompt", "quarantine"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["active", "experimental", "deprecated", "disabled"]
+    },
+    "regex_syntax": {
+      "type": "string",
+      "enum": ["rust", "pcre2", "glob"],
+      "default": "rust"
+    },
+    "scan_target": {
+      "type": "object",
+      "required": ["id", "path_pattern"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "path_pattern": { "type": "string", "minLength": 1 },
+        "risk_score": { "type": "integer", "default": 50 },
+        "scan_depth_limit": { "type": ["integer", "null"] },
+        "enumeration_strategy": { "type": ["integer", "null"] },
+        "is_root_required": { "type": "boolean", "default": false },
+        "detection_method": { "type": ["integer", "null"] },
+        "description": { "type": "string" },
+        "platform": { "$ref": "#/$defs/platform" }
+      }
+    },
+    "scan_exclusion": {
+      "type": "object",
+      "required": ["target_id", "pattern"],
+      "additionalProperties": true,
+      "properties": {
+        "target_id": { "type": "string", "minLength": 1 },
+        "pattern": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "platform": { "$ref": "#/$defs/platform" }
+      }
+    },
+    "kb_group_type": {
+      "type": "object",
+      "required": ["id", "prefix", "desc"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "integer" },
+        "prefix": { "type": "string" },
+        "desc": { "type": "string" }
+      }
+    },
+    "kb_scan_item": {
+      "type": "object",
+      "required": ["value", "item_type", "scanner_id", "group_type", "is_regex"],
+      "additionalProperties": true,
+      "properties": {
+        "value": { "type": "string" },
+        "item_type": { "type": "integer" },
+        "scanner_id": { "type": "integer" },
+        "group_type": { "type": "integer" },
+        "is_regex": { "type": "boolean" },
+        "note": { "type": "string", "default": "" }
+      }
+    },
+    "kb_app_entry": {
+      "type": "object",
+      "required": ["name", "bundle_id", "app_type", "files"],
+      "additionalProperties": true,
+      "properties": {
+        "name": { "type": "string" },
+        "bundle_id": { "type": "string" },
+        "app_type": { "type": "integer" },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["value", "file_type", "group_type", "is_regex"],
+            "additionalProperties": true,
+            "properties": {
+              "value": { "type": "string" },
+              "file_type": { "type": "integer" },
+              "group_type": { "type": "integer" },
+              "is_regex": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "rule_override": {
+      "type": "object",
+      "required": ["target"],
+      "additionalProperties": true,
+      "properties": {
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Canonical rule ID ('<pack.id>:<rule.id>') or trailing-'*' prefix glob."
+        },
+        "enabled": { "type": "boolean" },
+        "status": { "$ref": "#/$defs/status" },
+        "tier": { "type": "string", "enum": ["base", "extended"] },
+        "severity": { "$ref": "#/$defs/severity" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "action": { "$ref": "#/$defs/action" },
+        "add_tags": { "type": "array", "items": { "type": "string" } },
+        "remove_tags": { "type": "array", "items": { "type": "string" } },
+        "extensions": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["id", "match"],
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+          "description": "Local rule ID unique within this pack (no colons). Canonical merged ID is '<pack.id>:<rule.id>'."
+        },
+        "family_id": {
+          "type": "string",
+          "description": "Optional key into the top-level `families` map."
+        },
+        "replaces": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Optional canonical rule IDs superseded by this rule when enabled."
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["base", "extended"],
+          "default": "base"
+        },
+        "enabled": { "type": "boolean", "default": true },
+        "status": { "$ref": "#/$defs/status" },
+        "severity": { "$ref": "#/$defs/severity" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "action": { "$ref": "#/$defs/action" },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" },
+        "expires_at": { "type": "string" },
+        "replaced_by": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "platform": { "$ref": "#/$defs/platform" },
+        "match": {
+          "oneOf": [
+            { "$ref": "#/$defs/match_hash" },
+            { "$ref": "#/$defs/match_section_hash" },
+            { "$ref": "#/$defs/match_path_pattern" },
+            { "$ref": "#/$defs/match_launch_agent" },
+            { "$ref": "#/$defs/match_byte_pattern" },
+            { "$ref": "#/$defs/match_chrome_extension" },
+            { "$ref": "#/$defs/match_safari_extension" },
+            { "$ref": "#/$defs/match_team_id" },
+            { "$ref": "#/$defs/match_configuration_profile" },
+            { "$ref": "#/$defs/match_safari_homepage" },
+            { "$ref": "#/$defs/match_crontab_pattern" },
+            { "$ref": "#/$defs/match_yara" },
+            { "$ref": "#/$defs/match_behavior" },
+            { "$ref": "#/$defs/match_custom" }
+          ]
+        },
+        "extensions": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "match_hash": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["sha256"] },
+        { "required": ["sha1"] },
+        { "required": ["md5"] }
+      ],
+      "properties": {
+        "kind": { "const": "hash" },
+        "size": { "type": ["integer", "null"], "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" },
+        "sha1": { "type": "string", "pattern": "^[A-Fa-f0-9]{40}$" },
+        "md5": { "type": "string", "pattern": "^[A-Fa-f0-9]{32}$" }
+      }
+    },
+    "match_section_hash": {
+      "type": "object",
+      "required": ["kind", "segment", "section", "hash"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "section_hash" },
+        "segment": { "type": "string", "minLength": 1 },
+        "section": { "type": "string", "minLength": 1 },
+        "size": { "type": ["integer", "null"], "minimum": 0 },
+        "hash": { "type": "string", "pattern": "^[A-Fa-f0-9]{64}$" }
+      }
+    },
+    "match_path_pattern": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": false,
+      "anyOf": [
+        { "required": ["path"], "properties": { "path": { "type": "string", "minLength": 1 } } },
+        { "required": ["name_regex"], "properties": { "name_regex": { "type": "string", "minLength": 1 } } },
+        { "required": ["contents_regex"], "properties": { "contents_regex": { "type": "string", "minLength": 1 } } }
+      ],
+      "properties": {
+        "kind": { "const": "path_pattern" },
+        "path": { "type": ["string", "null"] },
+        "name_regex": { "type": ["string", "null"] },
+        "contents_regex": { "type": ["string", "null"] },
+        "regex_syntax": { "$ref": "#/$defs/regex_syntax" },
+        "case_sensitive": { "type": "boolean" }
+      }
+    },
+    "match_launch_agent": {
+      "type": "object",
+      "required": ["kind", "name_regex"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "launch_agent" },
+        "name_regex": { "type": "string", "minLength": 1 },
+        "contents_regex": { "type": ["string", "null"] },
+        "regex_syntax": { "$ref": "#/$defs/regex_syntax" },
+        "case_sensitive": { "type": "boolean" }
+      }
+    },
+    "match_byte_pattern": {
+      "type": "object",
+      "required": ["kind", "pattern"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "byte_pattern" },
+        "file_extension": { "type": ["string", "null"] },
+        "file_type": { "type": ["string", "null"] },
+        "pattern": { "type": "string", "minLength": 1 },
+        "encoding": { "type": "string", "enum": ["utf8", "ascii", "hex"], "default": "utf8" }
+      }
+    },
+    "match_chrome_extension": {
+      "type": "object",
+      "required": ["kind", "extension_id"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "chrome_extension" },
+        "extension_id": { "type": "string", "minLength": 1 },
+        "contents_regex": { "type": ["string", "null"] }
+      }
+    },
+    "match_safari_extension": {
+      "type": "object",
+      "required": ["kind", "name_regex"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "safari_extension" },
+        "name_regex": { "type": "string", "minLength": 1 }
+      }
+    },
+    "match_team_id": {
+      "type": "object",
+      "required": ["kind", "team_id"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "team_id" },
+        "team_id": { "type": "string", "minLength": 1 }
+      }
+    },
+    "match_configuration_profile": {
+      "type": "object",
+      "required": ["kind", "name_regex"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "configuration_profile" },
+        "name_regex": { "type": "string", "minLength": 1 }
+      }
+    },
+    "match_safari_homepage": {
+      "type": "object",
+      "required": ["kind", "url_regex"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "safari_homepage" },
+        "url_regex": { "type": "string", "minLength": 1 }
+      }
+    },
+    "match_crontab_pattern": {
+      "type": "object",
+      "required": ["kind", "command_regex"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "crontab_pattern" },
+        "command_regex": { "type": "string", "minLength": 1 }
+      }
+    },
+    "match_yara": {
+      "type": "object",
+      "required": ["kind", "category"],
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["source"], "not": { "required": ["source_file"] } },
+        { "required": ["source_file"], "not": { "required": ["source"] } }
+      ],
+      "properties": {
+        "kind": { "const": "yara" },
+        "category": { "type": "string", "minLength": 1 },
+        "source": { "type": "string", "minLength": 1 },
+        "source_file": { "type": "string", "minLength": 1, "description": "Relative path to a .yar/.yara file." },
+        "rule_name": { "type": "string" },
+        "dependencies": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "match_behavior": {
+      "type": "object",
+      "required": ["kind", "action", "spec"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "behavior" },
+        "action": { "type": "string", "minLength": 1 },
+        "spec": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "steps": {
+              "type": "array",
+              "items": { "type": "object", "additionalProperties": true }
+            }
+          }
+        }
+      }
+    },
+    "match_custom": {
+      "type": "object",
+      "required": ["kind"],
+      "additionalProperties": true,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "pattern": "^x_[a-z0-9_]+$",
+          "description": "Extension hook for future or external rule types (must start with 'x_')."
+        }
+      }
+    }
+  }
+}
