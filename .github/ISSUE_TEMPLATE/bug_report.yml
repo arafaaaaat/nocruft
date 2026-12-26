@@ -1,0 +1,44 @@
+name: Bug report
+description: Report a crash, incorrect sizing/scan result, or unexpected behavior.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please redact personal usernames, file paths, or secrets before posting logs.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `nocruft --dry-run ...`
+        2. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: nocruft version
+      description: Output of `nocruft --version`
+      placeholder: nocruft 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS version & install method
+      placeholder: macOS 15.x (arm64), Homebrew (arafaaaaat/tap/nocruft)
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output (`--json` if applicable)
+      render: shell

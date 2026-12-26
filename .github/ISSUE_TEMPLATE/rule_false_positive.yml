@@ -1,0 +1,41 @@
+name: Rule false positive / detection gap
+description: Report a safe file flagged by `nocruft protection` or a missing macOS threat rule.
+labels: ["rules", "false-positive"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do **not** upload live malware samples directly to GitHub issues. Share SHA-256 hashes, rule IDs, and metadata only.
+  - type: input
+    id: rule_id
+    attributes:
+      label: Rule ID / malware ID
+      placeholder: e.g. YARA rule name or behavior rule ID
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Rule source
+      options:
+        - Bundled rule pack (data/nocruft_rules.json.gz)
+        - Elastic protections-artifacts
+        - YARA Forge
+        - Neo23x0 signature-base
+        - Custom local rule
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: File details (SHA-256, app name, signing Team ID)
+      description: Paste output from `nocruft --json protection <path>` with personal paths redacted.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Why is this a false positive or gap?
+    validations:
+      required: true

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private)
+    url: https://github.com/arafaaaaat/nocruft/security/advisories/new
+    about: Report safety-guard bypasses, symlink escapes, or privilege escalation privately.
